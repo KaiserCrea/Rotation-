@@ -137,6 +137,22 @@ label.f{display:block; font-size:13px; color:var(--muted); margin:0 0 5px}
 #toast.on{opacity:1}
 progress{width:100%; height:8px}
 @media (prefers-reduced-motion:reduce){*{transition:none !important}}
+#printZone{display:none}
+@media print{
+  body.printing > *:not(#printZone){display:none !important}
+  body.printing #printZone{display:block; color:#000; background:#fff; font-family:Arial,Helvetica,sans-serif; font-size:10pt}
+  body.printing{background:#fff !important}
+  #printZone h1{font-size:15pt; margin:0 0 4px}
+  #printZone *{color:#000 !important; background:transparent; font-family:Arial,Helvetica,sans-serif}
+  #printZone .rzMeta{margin:0 0 10px; line-height:1.4}
+  #printZone table{width:100%; border-collapse:collapse}
+  #printZone th, #printZone td{border:1px solid #999; padding:4px 6px; text-align:left; vertical-align:top}
+  #printZone th{background:#eee}
+  #printZone td.n, #printZone th.n{text-align:right; white-space:nowrap}
+  #printZone tr{break-inside:avoid}
+  #printZone .rzTot{margin-top:10px; line-height:1.5; text-align:left; font-size:10pt}
+  @page{size:A4; margin:12mm}
+}
 </style>
 </head>
 <body>
@@ -256,6 +272,22 @@ progress{width:100%; height:8px}
     <p class="hint" id="bMonthYoY" style="margin-top:12px; display:none"></p>
   </div>
 
+  <div class="card" id="urCard">
+    <h2 style="font-size:16px; margin-bottom:4px">Déclaration URSSAF</h2>
+    <p class="hint" style="margin:4px 0 8px">Ventes encaissées par mois civil, du 1er au dernier jour. Appuie sur un mois pour le détailler.</p>
+    <div id="urMonths"></div>
+    <div class="two" style="margin-top:12px">
+      <div class="field" style="margin:0"><label class="f" for="urDu">Du</label><input type="date" id="urDu"></div>
+      <div class="field" style="margin:0"><label class="f" for="urAu">Au</label><input type="date" id="urAu"></div>
+    </div>
+    <div id="urRes" style="margin-top:12px"></div>
+    <div class="row" style="gap:8px; margin-top:10px">
+      <button class="btn sm grow" id="urVoir">Voir les ventes</button>
+      <button class="btn sm main grow" id="urReg">Registre des recettes</button>
+    </div>
+    <div id="urList" style="display:none; margin-top:10px"></div>
+  </div>
+
   <div class="card">
     <h2 style="font-size:16px; margin-bottom:4px">Par année</h2>
     <p class="hint" id="bRecord" style="margin:6px 0 0"></p>
@@ -362,6 +394,17 @@ progress{width:100%; height:8px}
   </div>
 
   <div class="card">
+    <h2 style="font-size:16px">Micro-entreprise</h2>
+    <p class="hint" style="margin:4px 0 10px">Repris en tête du registre des recettes et pour l'estimation des cotisations.</p>
+    <div class="field"><label class="f" for="setNom">Nom</label><input id="setNom" autocomplete="off"></div>
+    <div class="field"><label class="f" for="setSiret">SIRET</label><input id="setSiret" inputmode="numeric" autocomplete="off"></div>
+    <div class="two">
+      <div class="field" style="margin:0"><label class="f" for="setDebut">Début d'activité</label><input type="date" id="setDebut"></div>
+      <div class="field" style="margin:0"><label class="f" for="setTaux">Cotisations (%)</label><input id="setTaux" inputmode="decimal"></div>
+    </div>
+  </div>
+
+  <div class="card">
     <h2 style="font-size:16px">Versements de la retraite</h2>
     <p class="hint" style="margin:4px 0 10px">Le mois du Bilan change le jour du versement. Sans date saisie, il change le 28.</p>
     <div id="versList"></div>
@@ -463,6 +506,7 @@ let settings = {
   lbcTags:["#spirituel","#spiritualité","#ésotérisme","#ésotérique","#developpement"],
   versements:{"2026-09":"2026-09-29", "2026-10":"2026-10-29", "2026-11":"2026-11-27", "2026-12":"2026-12-23"},
   defaultIsbn:"9782951245020", perDay:6, maxPx:1400, customKw:[], dormantM:6,
+  urssafDebut:"2026-10-07", urssafTaux:12.4, siret:"", nomPro:"",
   msgs:[
     {t:"Remerciement",
      v:"{salut} et merci pour votre achat 🙂\nVotre colis partira sous 48 h et sera bien protégé.\nJe vous souhaite {voeu} {emoji}"},
@@ -1096,6 +1140,7 @@ function renderBilan(){
   $("#bAllIn").textContent = eurR(tin);
   $("#bAllOut").textContent = eurR(tout);
   $("#bReportNote").textContent = cahierDone ? "Depuis mars 2023." : "Depuis décembre 2022.";
+  renderUrssaf();
 }
 
 /* =====================================================================
@@ -2509,6 +2554,10 @@ function fillVersements(){
 }
 function fillSettings(){
   fillVersements();
+  $("#setNom").value = settings.nomPro || "";
+  $("#setSiret").value = settings.siret || "";
+  $("#setDebut").value = settings.urssafDebut || "2026-10-07";
+  $("#setTaux").value = String(settings.urssafTaux != null ? settings.urssafTaux : 12.4).replace(".", ",");
   fillHist();
   $("#perDay").value = settings.perDay || 6;
   $("#sig").value = settings.signature || "";
@@ -2728,20 +2777,8 @@ document.addEventListener("click", async (e) => {
   if(cf){
     const grp = pending().filter(b => groupOf(b) === cf.dataset.confirm);
     if(!grp.length) return;
-    const quoi = grp.length > 1 ? "ce lot de " + grp.length + " livres" : "« " + grp[0].title + " »";
-    if(!confirm("Confirmer le paiement de " + quoi + " ?\nIls quitteront le catalogue.")) return;
-    for(const b of grp){
-      const s = {id:uid("s"), date:Date.now(), amount:b.soldPrice || 0, count:1,
-        title:b.title, buyPrice:b.buyPrice || 0, desired:b.price || 0};
-      await dbPut("sales", s);
-      sales.push(s);
-      for(let i = 0; i < (b.photoCount || 0); i++) await dbDel("photos", b.id + "_" + i);
-      await dbDel("books", b.id);
-      books = books.filter(x => x.id !== b.id);
-    }
-    toast(grp.length > 1 ? "Lot confirmé" : "Vente confirmée");
-    await proposeJumeaux(grp);
-    render(); return;
+    ouvrirEncaissement(grp);
+    return;
   }
   const sh = e.target.closest("[data-ship]");
   if(sh){
@@ -2917,6 +2954,216 @@ $("#photoPick").onchange = (e) => {
 };
 $("#splitGo").onclick = () => runImport(pickedHtml, pickedPhotos);
 
+
+/* =====================================================================
+   Déclaration URSSAF : ventes encaissées par mois civil
+   ===================================================================== */
+const CANAUX = {vinted:"Vinted", lbc:"Le Bon Coin", autre:"Autre"};
+function encaisse(s){ return s.paidAt || s.date; }
+function debutActivite(){ return settings.urssafDebut || "2026-10-07"; }
+function tauxUrssaf(){ const t = Number(settings.urssafTaux); return (isFinite(t) && t >= 0) ? t : 12.4; }
+function finMois(ym){
+  const [y, m] = ym.split("-").map(Number);
+  return ym + "-" + String(new Date(y, m, 0).getDate()).padStart(2, "0");
+}
+function periodeMois(ym){
+  const deb = debutActivite();
+  let du = ym + "-01";
+  if(deb.slice(0, 7) === ym && deb > du) du = deb;
+  return [du, finMois(ym)];
+}
+// les lignes « historique » importées du cahier (count 0) ne sont pas des ventes détaillées
+function ventesEntre(du, au){
+  return sales.filter(s => s.count !== 0)
+    .filter(s => { const d = dayKey(encaisse(s)); return d >= du && d <= au; })
+    .sort((a, b) => encaisse(a) - encaisse(b));
+}
+function fDate(d){ return d.slice(8) + "/" + d.slice(5, 7) + "/" + d.slice(0, 4); }
+let urDu = null, urAu = null, urOuvert = false;
+function renderUrssaf(){
+  const host = $("#urMonths");
+  if(!host) return;
+  const cur = dayKey(Date.now()).slice(0, 7);
+  const mois = [];
+  let [y, m] = debutActivite().slice(0, 7).split("-").map(Number);
+  for(let g = 0; g < 240; g++){
+    const ym = y + "-" + String(m).padStart(2, "0");
+    if(ym > cur) break;
+    mois.push(ym);
+    if(++m > 12){ m = 1; y++; }
+  }
+  if(urDu === null){
+    // par défaut : le dernier mois terminé, celui que l'on déclare
+    const ym = mois.length > 1 ? mois[mois.length - 2] : (mois[0] || cur);
+    [urDu, urAu] = periodeMois(ym);
+  }
+  host.innerHTML = mois.slice().reverse().map(ym => {
+    const [du, au] = periodeMois(ym), v = ventesEntre(du, au);
+    const ca = v.reduce((t, x) => t + x.amount, 0);
+    const sel = (du === urDu && au === urAu);
+    return '<div class="mrow" data-urm="' + ym + '" style="cursor:pointer">' +
+      '<span class="m"' + (sel ? ' style="color:var(--brass)"' : '') + '>' + (sel ? "▸ " : "") + monthLabel(ym) +
+        (du.slice(8) !== "01" ? ' <span class="hint">· depuis le ' + Number(du.slice(8)) + '</span>' : '') +
+        (ym === cur ? ' <span class="hint">· en cours</span>' : '') + '</span>' +
+      '<span class="v">' + eur(ca) + ' · ' + v.length + ' vente' + (v.length > 1 ? 's' : '') + '</span></div>';
+  }).join("") || '<p class="empty">Aucun mois.</p>';
+  $$("#urMonths [data-urm]").forEach(r => {
+    r.onclick = () => { [urDu, urAu] = periodeMois(r.dataset.urm); renderUrssaf(); };
+  });
+  $("#urDu").value = urDu;
+  $("#urAu").value = urAu;
+
+  const v = ventesEntre(urDu, urAu), ca = v.reduce((t, x) => t + x.amount, 0), t = tauxUrssaf();
+  const parCanal = {};
+  v.forEach(x => { const c = x.canal || "vinted"; parCanal[c] = (parCanal[c] || 0) + x.amount; });
+  const canaux = Object.keys(parCanal);
+  $("#urRes").innerHTML =
+    '<p class="hint" style="margin:0 0 8px">Du ' + fDate(urDu) + ' au ' + fDate(urAu) + '</p>' +
+    '<div class="totals" style="margin:0">' +
+      '<div class="tot"><b>' + eur(ca) + '</b><span>encaissé</span></div>' +
+      '<div class="tot"><b>' + v.length + '</b><span>vente' + (v.length > 1 ? 's' : '') + '</span></div>' +
+      '<div class="tot"><b>' + eur(Math.round(ca * t) / 100) + '</b><span>à garder · ' + String(t).replace(".", ",") + ' %</span></div>' +
+    '</div>' +
+    (canaux.length > 1 || (canaux[0] && canaux[0] !== "vinted")
+      ? '<p class="hint" style="margin-top:8px">' + canaux.map(c => CANAUX[c] + ' : ' + eur(parCanal[c])).join(' · ') + '</p>' : '') +
+    '<p class="hint" style="margin-top:8px">À déclarer dans la case « BIC ventes » : <b>' + eur(ca) + '</b>. ' +
+      'Les cotisations sont une estimation : le montant exact est calculé par l\'URSSAF.</p>';
+
+  const box = $("#urList");
+  box.style.display = urOuvert ? "block" : "none";
+  $("#urVoir").textContent = urOuvert ? "Masquer les ventes" : "Voir les ventes";
+  if(!urOuvert) return;
+  box.innerHTML = v.length ? v.map(x =>
+    '<div style="padding:9px 0; border-top:1px solid var(--line)">' +
+      '<div style="display:flex; justify-content:space-between; gap:8px"><span style="font-size:14px">' + esc(x.title || "(sans titre)") + '</span>' +
+        '<b style="white-space:nowrap">' + eur(x.amount) + '</b></div>' +
+      '<div class="row" style="gap:8px; margin-top:6px">' +
+        '<input type="date" data-urdate="' + esc(x.id) + '" value="' + dayKey(encaisse(x)) + '" style="flex:1; width:auto">' +
+        '<select data-urcanal="' + esc(x.id) + '" style="flex:1; width:auto">' +
+          Object.keys(CANAUX).map(c => '<option value="' + c + '"' + ((x.canal || "vinted") === c ? ' selected' : '') + '>' + CANAUX[c] + '</option>').join("") +
+        '</select></div></div>').join("") +
+    '<p class="hint" style="margin-top:8px">Modifier la date d\'encaissement déplace aussi la vente dans le bilan de paie à paie.</p>'
+    : '<p class="empty">Aucune vente encaissée sur cette période.</p>';
+  $$("#urList [data-urdate]").forEach(inp => {
+    inp.onchange = async () => {
+      const x = sales.find(z => z.id === inp.dataset.urdate);
+      if(!x || !inp.value) return;
+      x.paidAt = new Date(inp.value + "T12:00:00").getTime();
+      x.date = x.paidAt;
+      await dbPut("sales", x);
+      renderBilan();
+      toast("Date d'encaissement : " + fDate(inp.value));
+    };
+  });
+  $$("#urList [data-urcanal]").forEach(sel => {
+    sel.onchange = async () => {
+      const x = sales.find(z => z.id === sel.dataset.urcanal);
+      if(!x) return;
+      x.canal = sel.value;
+      await dbPut("sales", x);
+      renderUrssaf();
+      toast("Plateforme : " + CANAUX[x.canal]);
+    };
+  });
+}
+$("#urDu").onchange = () => {
+  if(!$("#urDu").value) return;
+  urDu = $("#urDu").value;
+  if(urAu < urDu) urAu = urDu;
+  renderUrssaf();
+};
+$("#urAu").onchange = () => {
+  if(!$("#urAu").value) return;
+  urAu = $("#urAu").value;
+  if(urDu > urAu) urDu = urAu;
+  renderUrssaf();
+};
+$("#urVoir").onclick = () => { urOuvert = !urOuvert; renderUrssaf(); };
+$("#urReg").onclick = () => {
+  const v = ventesEntre(urDu, urAu);
+  if(!v.length && !confirm("Aucune vente encaissée sur cette période. Imprimer le registre quand même ?")) return;
+  const ca = v.reduce((t, x) => t + x.amount, 0);
+  const parCanal = {};
+  v.forEach(x => { const c = x.canal || "vinted"; parCanal[c] = (parCanal[c] || 0) + x.amount; });
+  $("#printZone").innerHTML =
+    '<h1>Registre des recettes</h1>' +
+    '<p class="rzMeta">' +
+      (settings.nomPro ? esc(settings.nomPro) + '<br>' : '') +
+      (settings.siret ? 'SIRET ' + esc(settings.siret) + '<br>' : '') +
+      'Activité : vente de livres d\'occasion (BIC ventes)<br>' +
+      'Période : du ' + fDate(urDu) + ' au ' + fDate(urAu) + '<br>' +
+      'Édité le ' + fDate(dayKey(Date.now())) + '</p>' +
+    '<table><thead><tr><th class="n">N°</th><th>Date d\'encaissement</th><th>Référence (livre vendu)</th><th>Mode de paiement</th><th class="n">Montant</th></tr></thead><tbody>' +
+    (v.length ? v.map((x, i) => '<tr><td class="n">' + (i + 1) + '</td><td>' + fDate(dayKey(encaisse(x))) + '</td><td>' +
+      esc(x.title || "") + '</td><td>' + CANAUX[x.canal || "vinted"] + '</td><td class="n">' + eur(x.amount) + '</td></tr>').join("")
+      : '<tr><td colspan="5">Aucune recette sur cette période.</td></tr>') +
+    '</tbody></table>' +
+    '<p class="rzTot"><b>Total de la période : ' + eur(ca) + '</b> (' + v.length + ' vente' + (v.length > 1 ? 's' : '') + ')' +
+      (Object.keys(parCanal).length ? '<br>' + Object.keys(parCanal).map(c => CANAUX[c] + ' : ' + eur(parCanal[c])).join(' · ') : '') + '</p>';
+  document.body.classList.add("printing");
+  setTimeout(() => window.print(), 80);
+};
+window.addEventListener("afterprint", () => document.body.classList.remove("printing"));
+
+/* Réglages : micro-entreprise (enregistrés dès qu'ils changent) */
+async function saveMicro(){
+  settings.nomPro = $("#setNom").value.trim();
+  settings.siret = $("#setSiret").value.replace(/[^0-9 ]/g, "").trim();
+  if($("#setDebut").value) settings.urssafDebut = $("#setDebut").value;
+  const t = num($("#setTaux").value);
+  settings.urssafTaux = (t > 0 && t < 100) ? t : 12.4;
+  await dbPut("meta", {k:"settings", v:settings});
+  urDu = null;
+  renderBilan();
+  toast("Micro-entreprise enregistrée");
+}
+["#setNom", "#setSiret", "#setDebut", "#setTaux"].forEach(id => { $(id).onchange = saveMicro; });
+
+/* Confirmation d'un paiement : date d'encaissement et plateforme */
+function ouvrirEncaissement(grp){
+  const quoi = grp.length > 1 ? "Lot de " + grp.length + " livres" : "« " + grp[0].title + " »";
+  const total = grp.reduce((t, b) => t + (b.soldPrice || 0), 0);
+  let canal = "vinted";
+  try { canal = localStorage.getItem("rot.canal") || "vinted"; } catch(e){}
+  if(!CANAUX[canal]) canal = "vinted";
+  const auj = dayKey(Date.now());
+  $("#sheetTick").textContent = "Paiement";
+  $("#sheetBody").innerHTML =
+    '<h2 class="title" style="font-size:22px; margin-bottom:6px">Confirmer le paiement</h2>' +
+    '<p class="hint" style="margin-bottom:14px">' + esc(quoi) + ' · ' + eur(total) + '<br>' +
+      (grp.length > 1 ? 'Ils quitteront' : 'Il quittera') + ' le catalogue.</p>' +
+    '<div class="field"><label class="f" for="encDate">Date d\'encaissement</label>' +
+      '<input type="date" id="encDate" value="' + auj + '" max="' + auj + '"></div>' +
+    '<p class="hint" style="margin:-4px 0 12px">Le jour où l\'argent arrive sur ton porte-monnaie, après la confirmation de l\'acheteur.</p>' +
+    '<div class="field"><label class="f" for="encCanal">Plateforme</label><select id="encCanal">' +
+      Object.keys(CANAUX).map(c => '<option value="' + c + '"' + (c === canal ? ' selected' : '') + '>' + CANAUX[c] + '</option>').join("") +
+    '</select></div>' +
+    '<button class="btn main block" id="encGo" style="margin-top:6px">Confirmer le paiement</button>';
+  openSheet();
+  $("#encGo").onclick = async () => {
+    const go = $("#encGo");
+    if(go.disabled) return;
+    go.disabled = true;
+    const d = $("#encDate").value || auj;
+    const ts = d === auj ? Date.now() : new Date(d + "T12:00:00").getTime();
+    const c = $("#encCanal").value;
+    try { localStorage.setItem("rot.canal", c); } catch(e){}
+    for(const b of grp){
+      const s = {id:uid("s"), date:ts, paidAt:ts, canal:c, amount:b.soldPrice || 0, count:1,
+        title:b.title, buyPrice:b.buyPrice || 0, desired:b.price || 0};
+      await dbPut("sales", s);
+      sales.push(s);
+      for(let i = 0; i < (b.photoCount || 0); i++) await dbDel("photos", b.id + "_" + i);
+      await dbDel("books", b.id);
+      books = books.filter(x => x.id !== b.id);
+    }
+    closeSheet();
+    toast(grp.length > 1 ? "Lot confirmé" : "Vente confirmée");
+    await proposeJumeaux(grp);
+    render();
+  };
+}
+
 $("#saveSet").onclick = async () => {
   const pd = parseInt($("#perDay").value, 10);
   settings.perDay = (pd > 0 && pd < 100) ? pd : 6;
@@ -3056,5 +3303,6 @@ try {
     new Blob([JSON.stringify(mf)], { type: "application/manifest+json" }));
 } catch(e) { /* sans manifeste, Chrome retombe sur le favicon 192 */ }
 </script>
+<div id="printZone"></div>
 </body>
 </html>
