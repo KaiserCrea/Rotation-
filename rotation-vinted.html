@@ -506,7 +506,7 @@ let settings = {
   lbcTags:["#spirituel","#spiritualité","#ésotérisme","#ésotérique","#developpement"],
   versements:{"2026-09":"2026-09-29", "2026-10":"2026-10-29", "2026-11":"2026-11-27", "2026-12":"2026-12-23"},
   defaultIsbn:"9782951245020", perDay:6, maxPx:1400, customKw:[], dormantM:6,
-  urssafDebut:"2026-10-07", urssafTaux:12.4, siret:"", nomPro:"",
+  urssafDebut:"2026-10-07", urssafTaux:12.4, siret:"", nomPro:"", urssafDeclares:{},
   msgs:[
     {t:"Remerciement",
      v:"{salut} et merci pour votre achat 🙂\nVotre colis partira sous 48 h et sera bien protégé.\nJe vous souhaite {voeu} {emoji}"},
@@ -2992,9 +2992,11 @@ function renderUrssaf(){
     mois.push(ym);
     if(++m > 12){ m = 1; y++; }
   }
+  const declares = settings.urssafDeclares || {};
   if(urDu === null){
-    // par défaut : le dernier mois terminé, celui que l'on déclare
-    const ym = mois.length > 1 ? mois[mois.length - 2] : (mois[0] || cur);
+    // par défaut : le dernier mois terminé s'il n'est pas encore déclaré, sinon le mois en cours
+    const fini = mois.length > 1 ? mois[mois.length - 2] : null;
+    const ym = (fini && !declares[fini]) ? fini : (mois[mois.length - 1] || cur);
     [urDu, urAu] = periodeMois(ym);
   }
   host.innerHTML = mois.slice().reverse().map(ym => {
@@ -3004,7 +3006,8 @@ function renderUrssaf(){
     return '<div class="mrow" data-urm="' + ym + '" style="cursor:pointer">' +
       '<span class="m"' + (sel ? ' style="color:var(--brass)"' : '') + '>' + (sel ? "▸ " : "") + monthLabel(ym) +
         (du.slice(8) !== "01" ? ' <span class="hint">· depuis le ' + Number(du.slice(8)) + '</span>' : '') +
-        (ym === cur ? ' <span class="hint">· en cours</span>' : '') + '</span>' +
+        (ym === cur ? ' <span class="hint">· en cours</span>' : '') +
+        (declares[ym] ? ' <span class="hint" style="color:var(--green)">· déclaré ✓</span>' : '') + '</span>' +
       '<span class="v">' + eur(ca) + ' · ' + v.length + ' vente' + (v.length > 1 ? 's' : '') + '</span></div>';
   }).join("") || '<p class="empty">Aucun mois.</p>';
   $$("#urMonths [data-urm]").forEach(r => {
@@ -3028,6 +3031,30 @@ function renderUrssaf(){
       ? '<p class="hint" style="margin-top:8px">' + canaux.map(c => CANAUX[c] + ' : ' + eur(parCanal[c])).join(' · ') + '</p>' : '') +
     '<p class="hint" style="margin-top:8px">À déclarer dans la case « BIC ventes » : <b>' + eur(ca) + '</b>. ' +
       'Les cotisations sont une estimation : le montant exact est calculé par l\'URSSAF.</p>';
+
+  // bouton « Déclaré » : seulement pour un mois entier déjà terminé
+  const ymSel = urDu.slice(0, 7), [pDu, pAu] = periodeMois(ymSel);
+  if(urDu === pDu && urAu === pAu && ymSel < cur){
+    const d = declares[ymSel];
+    const zone = document.createElement("div");
+    zone.style.marginTop = "10px";
+    zone.innerHTML = d
+      ? '<button class="btn sm block ghost" id="urDecl">Déclaré le ' + fDate(d) + ' ✓ · annuler</button>'
+      : '<button class="btn sm block" id="urDecl">Marquer ' + monthLabel(ymSel) + ' comme déclaré</button>';
+    $("#urRes").appendChild(zone);
+    $("#urDecl").onclick = async () => {
+      settings.urssafDeclares = settings.urssafDeclares || {};
+      if(d){
+        if(!confirm("Retirer la mention « déclaré » de " + monthLabel(ymSel) + " ?")) return;
+        delete settings.urssafDeclares[ymSel];
+      } else {
+        settings.urssafDeclares[ymSel] = dayKey(Date.now());
+      }
+      await dbPut("meta", {k:"settings", v:settings});
+      renderUrssaf();
+      toast(d ? monthLabel(ymSel) + " : à déclarer" : monthLabel(ymSel) + " marqué comme déclaré");
+    };
+  }
 
   const box = $("#urList");
   box.style.display = urOuvert ? "block" : "none";
