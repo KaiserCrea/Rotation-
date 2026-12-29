@@ -405,12 +405,6 @@ progress{width:100%; height:8px}
   </div>
 
   <div class="card">
-    <h2 style="font-size:16px">Versements de la retraite</h2>
-    <p class="hint" style="margin:4px 0 10px">Le mois du Bilan change le jour du versement. Sans date saisie, il change le 28.</p>
-    <div id="versList"></div>
-  </div>
-
-  <div class="card">
     <h2 style="font-size:16px">Sauvegarde</h2>
     <p class="hint" style="margin:6px 0 12px">
       Tout vit dans ce navigateur. Vider les données de Chrome effacerait le catalogue et les bilans.
@@ -586,11 +580,9 @@ function jourVersement(ym){
   const v = (settings.versements || {})[ym];
   return (v && v.slice(0, 7) === ym) ? Number(v.slice(8, 10)) : 28;
 }
+// Depuis décembre 2026 : le Bilan compte par mois civil, du 1er au dernier jour.
 function periodKey(ts){
-  const d = ts ? new Date(ts) : new Date();
-  const seuil = d.getTime() < BASCULE_VERSEMENTS ? 27 : jourVersement(monthKey(d.getTime()));
-  if(d.getDate() >= seuil) d.setDate(1), d.setMonth(d.getMonth() + 1);
-  return monthKey(d.getTime());
+  return monthKey(ts || Date.now());
 }
 /* Les mois d'historique importés (count à 0) sont déjà des périodes du 27 :
    on les garde sur le mois où ils ont été rangés, sans les déplacer. */
@@ -1182,6 +1174,21 @@ function renderDay(){
       ? '<p class="empty">Plus aucun livre en stock.</p>'
       : '<p class="empty">Les ' + done + ' livres du jour sont publiés.<br>À demain.</p>';
   }
+  // livres publiés aujourd'hui : on peut rouvrir leur préparation sans compter de rotation
+  const auj = dayKey(Date.now());
+  const faits = books.filter(b => b.publieLe === auj && b.status !== "pending")
+    .sort((a, b) => (b.lastPublished || 0) - (a.lastPublished || 0));
+  if(faits.length){
+    const box = document.createElement("div");
+    box.className = "card";
+    box.style.marginTop = "14px";
+    box.innerHTML = '<h2 style="font-size:15px; margin-bottom:4px">Publiés aujourd\'hui</h2>' +
+      '<p class="hint" style="margin:0 0 6px">« Revoir » rouvre la préparation, sans compter de rotation.</p>' +
+      faits.map(b => '<div class="row" style="gap:8px; padding:8px 0; border-top:1px solid var(--line)">' +
+        '<span class="grow" style="font-size:14px">' + esc(b.title) + '</span>' +
+        '<button class="btn sm" data-revoir="' + esc(b.id) + '">Revoir</button></div>').join("");
+    host.appendChild(box);
+  }
 }
 function renderCat(){
   if(lotPret){
@@ -1444,13 +1451,18 @@ function saisieEnCours(){
 const MSG_QUITTER = "Ta saisie n'est pas enregistrée.\n\nQuitter quand même ? Elle restera en brouillon et te sera proposée à la prochaine ouverture.";
 function openSheet(){
   sheetMode = null;
-  sheetScrollY = window.scrollY || window.pageYOffset || 0;
-  sheetFromCat = !!($("#cat") && $("#cat").classList.contains("on"));
+  // fiche déjà ouverte (ex. « Revoir la préparation » depuis la fiche du Catalogue) :
+  // on remplace son contenu sans ajouter d'étape à l'historique
+  const deja = $("#sheet").classList.contains("on");
+  if(!deja){
+    sheetScrollY = window.scrollY || window.pageYOffset || 0;
+    sheetFromCat = !!($("#cat") && $("#cat").classList.contains("on"));
+  }
   $("#sheet").classList.add("on");
   $("#sheet").scrollTop = 0;
   document.body.style.overflow = "hidden";
   window.scrollTo(0,0);
-  pushState();
+  if(!deja) pushState();
   sheetTop();
 }
 /* Chrome sur Android peut faire défiler la fiche juste après son ouverture :
@@ -1463,16 +1475,17 @@ function sheetTop(){
 }
 
 /* ---------- fiche de préparation, depuis Aujourd'hui ---------- */
-function openBook(id){
+function openBook(id, revoir){
   const b = books.find(x => x.id === id);
   if(!b) return;
   const tags = tagsFor(b).join(" ");
   const desc = descFor(b);
   const lbc  = (settings.lbcTags || []).join(" ");
 
-  $("#sheetTick").textContent = (b.rotations || 0) + " rotations · " + fmtDate(b.lastPublished);
+  $("#sheetTick").textContent = (revoir ? "Revoir · " : "") + (b.rotations || 0) + " rotations · " + fmtDate(b.lastPublished);
   $("#sheetBody").innerHTML =
     '<h2 class="title" style="font-size:22px; margin-bottom:14px">' + esc(b.title) + '</h2>' +
+    (revoir ? '<p class="hint" style="margin:-6px 0 14px">Relecture : tu peux tout recopier, aucune rotation ne sera comptée.</p>' : '') +
 
     '<button class="btn main block" id="genBtn">Générer les ' + (b.photoCount || 0) + ' photos</button>' +
     '<p class="hint" style="margin:8px 0 18px">Elles arrivent dans Téléchargements, visibles depuis la galerie.</p>' +
@@ -1499,10 +1512,11 @@ function openBook(id){
       '<button class="btn block" id="saveOnly" style="margin-top:12px">Enregistrer sans publier</button>' +
     '</div>' +
 
+    (revoir ? '' :
     '<div class="stack" style="margin-top:18px">' +
       '<button class="btn main block" id="donePub">Publié — remettre en fin de file</button>' +
       '<button class="btn block ghost" id="pushBack">Repousser sans publier</button>' +
-    '</div>';
+    '</div>');
 
   openSheet();
   wireIsbn();
@@ -1517,12 +1531,14 @@ function openBook(id){
   }
   $("#saveOnly").onclick = async () => {
     await saveFields();
-    toast("Enregistré — le livre reste dans la liste du jour");
+    toast(revoir ? "Enregistré" : "Enregistré — le livre reste dans la liste du jour");
     render();
   };
+  if(revoir) return;
   $("#donePub").onclick = async () => {
     await saveFields();
     b.lastPublished = Date.now();
+    b.publieLe = dayKey(Date.now());
     b.rotations = (b.rotations || 0) + 1;
     b.priority = 0; delete b.cle;
     await dbPut("books", b);
@@ -1557,6 +1573,7 @@ function openManage(id){
       '<button class="btn block" id="mSave" style="margin-top:12px">Enregistrer</button>' +
     '</div>' +
 
+    '<button class="btn sm block" id="mRevoir" style="margin-bottom:8px">Revoir la préparation (textes à copier, photos)</button>' +
     '<button class="btn sm ghost block" id="editMore">Modifier la fiche</button>' +
     '<div id="editMoreBox" style="display:none" class="card">' +
       '<div class="field" style="margin:0"><label class="f" for="fTitle">Titre</label>' +
@@ -1686,6 +1703,7 @@ function openManage(id){
   };
 
   toggle($("#editMore"), $("#editMoreBox"), "Masquer", "Modifier la fiche");
+  $("#mRevoir").onclick = () => openBook(b.id, true);
 
   async function saveFields(){
     b.buyPrice = num($("#mBuy").value);
@@ -2553,7 +2571,6 @@ function fillVersements(){
   });
 }
 function fillSettings(){
-  fillVersements();
   $("#setNom").value = settings.nomPro || "";
   $("#setSiret").value = settings.siret || "";
   $("#setDebut").value = settings.urssafDebut || "2026-10-07";
@@ -2755,6 +2772,8 @@ document.addEventListener("click", async (e) => {
     toast("Écarté pour aujourd'hui — il revient demain");
     return;
   }
+  const rv = e.target.closest("[data-revoir]");
+  if(rv){ openBook(rv.dataset.revoir, true); return; }
   const open = e.target.closest("[data-open]");
   if(open){ openBook(open.dataset.open); return; }
 
@@ -3069,7 +3088,7 @@ function renderUrssaf(){
         '<select data-urcanal="' + esc(x.id) + '" style="flex:1; width:auto">' +
           Object.keys(CANAUX).map(c => '<option value="' + c + '"' + ((x.canal || "vinted") === c ? ' selected' : '') + '>' + CANAUX[c] + '</option>').join("") +
         '</select></div></div>').join("") +
-    '<p class="hint" style="margin-top:8px">Modifier la date d\'encaissement déplace aussi la vente dans le bilan de paie à paie.</p>'
+    '<p class="hint" style="margin-top:8px">Modifier la date d\'encaissement déplace aussi la vente dans le Bilan.</p>'
     : '<p class="empty">Aucune vente encaissée sur cette période.</p>';
   $$("#urList [data-urdate]").forEach(inp => {
     inp.onchange = async () => {
