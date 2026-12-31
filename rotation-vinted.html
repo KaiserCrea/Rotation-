@@ -500,7 +500,7 @@ let settings = {
   lbcTags:["#spirituel","#spiritualité","#ésotérisme","#ésotérique","#developpement"],
   versements:{"2026-09":"2026-09-29", "2026-10":"2026-10-29", "2026-11":"2026-11-27", "2026-12":"2026-12-23"},
   defaultIsbn:"9782951245020", perDay:6, maxPx:1400, customKw:[], dormantM:6,
-  urssafDebut:"2026-10-07", urssafTaux:12.4, siret:"", nomPro:"", urssafDeclares:{},
+  urssafDebut:"2026-10-07", urssafTaux:12.5, siret:"", nomPro:"", urssafDeclares:{},
   msgs:[
     {t:"Remerciement",
      v:"{salut} et merci pour votre achat 🙂\nVotre colis partira sous 48 h et sera bien protégé.\nJe vous souhaite {voeu} {emoji}"},
@@ -2574,7 +2574,7 @@ function fillSettings(){
   $("#setNom").value = settings.nomPro || "";
   $("#setSiret").value = settings.siret || "";
   $("#setDebut").value = settings.urssafDebut || "2026-10-07";
-  $("#setTaux").value = String(settings.urssafTaux != null ? settings.urssafTaux : 12.4).replace(".", ",");
+  $("#setTaux").value = String(settings.urssafTaux != null ? settings.urssafTaux : 12.5).replace(".", ",");
   fillHist();
   $("#perDay").value = settings.perDay || 6;
   $("#sig").value = settings.signature || "";
@@ -2980,7 +2980,7 @@ $("#splitGo").onclick = () => runImport(pickedHtml, pickedPhotos);
 const CANAUX = {vinted:"Vinted", lbc:"Le Bon Coin", autre:"Autre"};
 function encaisse(s){ return s.paidAt || s.date; }
 function debutActivite(){ return settings.urssafDebut || "2026-10-07"; }
-function tauxUrssaf(){ const t = Number(settings.urssafTaux); return (isFinite(t) && t >= 0) ? t : 12.4; }
+function tauxUrssaf(){ const t = Number(settings.urssafTaux); return (isFinite(t) && t >= 0) ? t : 12.5; }
 function finMois(ym){
   const [y, m] = ym.split("-").map(Number);
   return ym + "-" + String(new Date(y, m, 0).getDate()).padStart(2, "0");
@@ -3157,7 +3157,7 @@ async function saveMicro(){
   settings.siret = $("#setSiret").value.replace(/[^0-9 ]/g, "").trim();
   if($("#setDebut").value) settings.urssafDebut = $("#setDebut").value;
   const t = num($("#setTaux").value);
-  settings.urssafTaux = (t > 0 && t < 100) ? t : 12.4;
+  settings.urssafTaux = (t > 0 && t < 100) ? t : 12.5;
   await dbPut("meta", {k:"settings", v:settings});
   urDu = null;
   renderBilan();
@@ -3264,6 +3264,12 @@ $("#wipe").onclick = async () => {
   }
   const m = await dbGet("meta","settings");
   if(m && m.v) settings = Object.assign(settings, m.v);
+  // décembre 2026 : taux réel des cotisations constaté sur l'URSSAF = 12,5 % (une seule fois)
+  if(!settings.taux125){
+    if(settings.urssafTaux == null || Number(settings.urssafTaux) === 12.4) settings.urssafTaux = 12.5;
+    settings.taux125 = true;
+    await dbPut("meta", {k:"settings", v:settings});
+  }
   if(!settings.pool || !settings.pool.length) settings.pool = POOL_DEFAULT.slice();
   if(!settings.customKw) settings.customKw = [];
   settings.poolTake = 12;
